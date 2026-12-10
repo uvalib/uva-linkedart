@@ -1,6 +1,6 @@
 """
 Author: Ethan Gruber
-Date modified: July 2026
+Date modified: December 2026
 Function: Simple Python Flask webapp to serve as a layer over SPARQL
 """
 
@@ -26,13 +26,14 @@ def query_objects(offset):
     PREFIX la: <https://linked.art/ns/terms/>
     PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
     PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT ?object ?label ?date (group_concat(?creatorLabel; separator="; ") as ?creators) WHERE {{
+    SELECT ?object ?label ?date (group_concat(?creatorLabel; separator="; ") as ?creators) ?thumb WHERE {{
       ?object rdf:type  crm:E22_Human-Made_Object ;
               rdfs:label ?label .
       OPTIONAL {{?object crm:P108i_was_produced_by/crm:P4_has_time-span/rdfs:label ?date}}
       OPTIONAL {{?object crm:P108i_was_produced_by/crm:P14_carried_out_by ?creator .
       ?creator rdfs:label ?creatorLabel}}
-    }} GROUP BY ?object ?label ?date LIMIT {LIMIT} OFFSET {offset}
+      OPTIONAL {{?object crm:P138i_has_representation/la:digitally_shown_by/la:access_point ?thumb}}
+    }} GROUP BY ?object ?label ?date ?thumb LIMIT {LIMIT} OFFSET {offset}
     """    
     
     resp = session.get(
@@ -75,6 +76,7 @@ def get_label(uri):
 
 def query_places():
     sparql_query = """
+    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
     PREFIX la: <https://linked.art/ns/terms/>
     PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
     PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -83,9 +85,17 @@ def query_places():
         ?prodPlace rdfs:label ?prodPlaceLabel ;
                    crm:P168_place_is_defined_by ?prodPlaceCoords 
       }
-      UNION {?object crm:P129_is_about ?subject .
-        ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .
-        ?subjectPlace rdfs:label ?subjectPlaceLabel .
+      UNION {?object crm:P128_carries ?infoObject .
+        ?infoObject crm:P94i_was_created_by/crm:P7_took_place_at ?prodPlace .
+        ?prodPlace rdfs:label ?prodPlaceLabel ;
+                   crm:P168_place_is_defined_by ?prodPlaceCoords 
+      }
+      UNION {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
+        {?infoObject crm:P129_is_about ?subjectPlace }
+        UNION {?infoObject crm:P129_is_about ?subject .
+        ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .}
+        ?subjectPlace rdf:type crm:E53_Place ;
+           rdfs:label ?subjectPlaceLabel .
         {?subjectPlace crm:P168_place_is_defined_by ?subjectPlaceCoords}
         UNION {?subjectPlace la:equivalent/crm:P168_place_is_defined_by ?subjectPlaceCoords }
       }
@@ -101,18 +111,27 @@ def query_places():
 
 def query_places_for_object(uri):
     sparql_query = """
+    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
     PREFIX la: <https://linked.art/ns/terms/>
     PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
     PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
     SELECT ?prodPlace ?prodPlaceLabel ?prodPlaceCoords ?subjectPlace ?subjectPlaceLabel ?subjectPlaceCoords WHERE {
-        BIND (<URI> as ?object)
-        {?object crm:P108i_was_produced_by/crm:P7_took_place_at ?prodPlace .
-            ?prodPlace rdfs:label ?prodPlaceLabel ;
-                crm:P168_place_is_defined_by ?prodPlaceCoords 
-        }
-        UNION {?object crm:P129_is_about ?subject .
-        ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .
-          ?subjectPlace rdfs:label ?subjectPlaceLabel .
+      BIND (<URI> as ?object)
+      {?object crm:P108i_was_produced_by/crm:P7_took_place_at ?prodPlace .
+        ?prodPlace rdfs:label ?prodPlaceLabel ;
+                   crm:P168_place_is_defined_by ?prodPlaceCoords 
+      }
+      UNION {?object crm:P128_carries ?infoObject .
+        ?infoObject crm:P94i_was_created_by/crm:P7_took_place_at ?prodPlace .
+        ?prodPlace rdfs:label ?prodPlaceLabel ;
+                   crm:P168_place_is_defined_by ?prodPlaceCoords 
+      }
+      UNION {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
+        {?infoObject crm:P129_is_about ?subjectPlace }
+        UNION {?infoObject crm:P129_is_about ?subject .
+        ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .}
+        ?subjectPlace rdf:type crm:E53_Place ;
+           rdfs:label ?subjectPlaceLabel .
         {?subjectPlace crm:P168_place_is_defined_by ?subjectPlaceCoords}
         UNION {?subjectPlace la:equivalent/crm:P168_place_is_defined_by ?subjectPlaceCoords }
       }
@@ -321,5 +340,5 @@ def derive_radius(count, grade):
 
 
 if __name__ == '__main__':
-    app.run(debug=True, threaded=True)
+    app.run(port=5000,debug=True,use_reloader=True)
 
