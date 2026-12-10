@@ -903,6 +903,11 @@ def query_wikidata(uri):
                             headers={"User-Agent": "EntityNormalization/UVALibrary", "Accept": "application/sparql-results+json"},
                             timeout=5)
     
+    if response is False:
+        print("Request timed out, trying again")
+        time.sleep(1)
+        query_wikidata(uri)
+    
     status_code = response.status_code
     
     if status_code == 200:
