@@ -39,6 +39,17 @@
     <xsl:template match="mods:mods">
 
         <xsl:variable name="pid" select="mods:recordInfo/mods:recordIdentifier[@source = 'PID']"/>
+        <xsl:variable name="hmo_uri" select="concat('https://curio.lib.virginia.edu/view/', $pid)"/>
+        <xsl:variable name="virgo_uri">
+            <xsl:choose>
+                <xsl:when test="mods:recordInfo/mods:recordIdentifier[@source = 'SIRSI']">
+                    <xsl:value-of select="concat('https://search.lib.virginia.edu/sources/uva_library/items/', mods:recordInfo/mods:recordIdentifier[@source = 'SIRSI'])"/>
+                </xsl:when>
+                <xsl:otherwise>
+                    <xsl:value-of select="concat('https://search.lib.virginia.edu/sources/images/items/', $pid)"/>
+                </xsl:otherwise>
+            </xsl:choose>
+        </xsl:variable>
         
         <xsl:variable name="typeOfResource">
             <xsl:choose>
@@ -62,7 +73,7 @@
         <_object>
             <__context>https://linked.art/ns/v1/linked-art.json</__context>
             <id>
-                <xsl:value-of select="concat('https://search.lib.virginia.edu/sources/images/items/', $pid)"/>
+                <xsl:value-of select="$hmo_uri"/>
             </id>
             <type>HumanMadeObject</type>
             <_label>
@@ -113,7 +124,7 @@
                 <_array>
                     <_object>
                         <id>
-                            <xsl:value-of select="concat('https://curio.lib.virginia.edu/view/', $pid)"/>
+                            <xsl:value-of select="concat($hmo_uri, '#content')"/>
                         </id>
                         <type>
                             <xsl:value-of select="$information_object"/>
@@ -167,6 +178,7 @@
             <xsl:if test="string($pid)">
                 <xsl:call-template name="mods2la:images">
                     <xsl:with-param name="pid" select="$pid"/>
+                    <xsl:with-param name="virgo_uri" select="$virgo_uri"/>
                 </xsl:call-template>
             </xsl:if>
         </_object>
@@ -176,7 +188,7 @@
         <_object>
             <__context>https://linked.art/ns/v1/linked-art.json</__context>
             <id>
-                <xsl:value-of select="concat('https://curio.lib.virginia.edu/view/', $pid)"/>
+                <xsl:value-of select="concat($hmo_uri, '#content')"/>
             </id>
             <type>
                 <xsl:value-of select="$information_object"/>
@@ -208,7 +220,7 @@
                         <_array>
                             <_object>
                                 <id>
-                                    <xsl:value-of select="concat('https://search.lib.virginia.edu/sources/images/items/', mods:recordInfo/mods:recordIdentifier[@source = 'SIRSI'])"/>
+                                    <xsl:value-of select="$virgo_uri"/>
                                 </id>
                                 <type>LinguisticObject</type>
                                 <_label>
@@ -243,6 +255,7 @@
                 <xsl:if test="string($pid)">
                     <xsl:call-template name="mods2la:images">
                         <xsl:with-param name="pid" select="$pid"/>
+                        <xsl:with-param name="virgo_uri" select="$virgo_uri"/>
                     </xsl:call-template>
                 </xsl:if>
             </xsl:if>
@@ -708,6 +721,7 @@
     <!-- TEMPLATES -->
     <xsl:template name="mods2la:images">
         <xsl:param name="pid"/>
+        <xsl:param name="virgo_uri"/>
         
         <!-- get exemplar PID IIIF image from API -->
         <xsl:variable name="manifest-uri" select="concat($manifestBaseURL, replace($pid, ':', '-'))"/>
@@ -722,6 +736,39 @@
         
         <subject_of>
             <_array>
+                <!-- Virgo webpage -->
+                <_object>
+                    <type>LinguisticObject</type>
+                    <digitally_carried_by>
+                        <_array>
+                            <_object>
+                                <type>DigitalObject</type>
+                                <classified_as>
+                                    <_array>
+                                        <_object>
+                                            <id>http://vocab.getty.edu/aat/300264578</id>
+                                            <type>Type</type>
+                                            <_label>Web Page</_label>
+                                        </_object>
+                                    </_array>
+                                </classified_as>
+                                <format>text/html</format>  
+                                <access_point>
+                                    <_array>
+                                        <_object>
+                                            <id>
+                                                <xsl:value-of select="$virgo_uri"/>
+                                            </id>
+                                            <type>DigitalObject</type>
+                                        </_object>
+                                    </_array>
+                                </access_point>
+                            </_object>
+                        </_array>
+                    </digitally_carried_by>
+                </_object>              
+                
+                <!-- IIIF manifest -->
                 <_object>
                     <type>LinguisticObject</type>
                     <digitally_carried_by>
@@ -755,6 +802,7 @@
             </_array>
         </subject_of>
         
+        <!-- thumbnail -->
         <representation>
             <_array>
                 <_object>
