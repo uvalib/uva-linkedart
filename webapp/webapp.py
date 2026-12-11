@@ -10,6 +10,9 @@ from geomet import wkt
 from rdflib import Graph
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+#import local SPARQL queries
+from query_sparql import execute_query
+
 session = requests.Session()
 
 SPARQL_ENDPOINT = "http://localhost:3030/uvalib/query"
@@ -19,45 +22,6 @@ app = Flask(__name__)
 app.wsgi_app = ProxyFix(
     app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1
 )
-
-def query_objects(offset):
-    sparql_query = f"""
-    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-    PREFIX la: <https://linked.art/ns/terms/>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT ?object ?label ?date (group_concat(?creatorLabel; separator="; ") as ?creators) ?thumb WHERE {{
-      ?object rdf:type  crm:E22_Human-Made_Object ;
-              rdfs:label ?label .
-      OPTIONAL {{?object crm:P108i_was_produced_by/crm:P4_has_time-span/rdfs:label ?date}}
-      OPTIONAL {{?object crm:P108i_was_produced_by/crm:P14_carried_out_by ?creator .
-      ?creator rdfs:label ?creatorLabel}}
-      OPTIONAL {{?object crm:P138i_has_representation/la:digitally_shown_by/la:access_point ?thumb}}
-    }} GROUP BY ?object ?label ?date ?thumb LIMIT {LIMIT} OFFSET {offset}
-    """    
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query, "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )
-    return resp.json()
-
-def query_objects_count():
-    sparql_query = """
-    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    SELECT (COUNT(?object) as ?count) WHERE {
-      ?object rdf:type crm:E22_Human-Made_Object 
-    }
-    """
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query, "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )    
-    return resp.json()
 
 def get_label(uri):
     sparql_query = f"""
@@ -167,12 +131,15 @@ def query_object(uri):
       OPTIONAL {?object crm:P108i_was_produced_by/crm:P7_took_place_at ?place .
       ?place rdfs:label ?placeLabel .
         OPTIONAL {?place crm:P168_place_is_defined_by ?coords }}
+      OPTIONAL {?object crm:P128_carries/crm:P94i_was_created_by/crm:P7_took_place_at ?place .
+      ?place rdfs:label ?placeLabel .
+        OPTIONAL {?place crm:P168_place_is_defined_by ?coords }}
       OPTIONAL {
-        {?object crm:P108i_was_produced_by ?prod .
+        {?object crm:P108i_was_produced_by|crm:P128_carries/crm:P94i_was_created_by ?prod .
           ?prod crm:P14_carried_out_by ?creator 
         OPTIONAL {?prod crm:P32_used_general_technique ?technique .
           ?technique rdfs:label ?techniqueLabel}}
-        UNION {?object crm:P108i_was_produced_by/crm:P9_consists_of ?part .
+        UNION {?object crm:P108i_was_produced_by/crm:P9_consists_of|crm:P128_carries/crm:P94i_was_created_by/crm:P9_consists_of ?part .
           ?part crm:P14_carried_out_by ?creator
           OPTIONAL {?part crm:P32_used_general_technique ?technique .
           ?technique rdfs:label ?techniqueLabel}}
@@ -197,11 +164,11 @@ def index():
     page = request.args.get('page', 1, type=int)  # Get page number from query params (default = 1)
     offset = (page - 1) * LIMIT
     
-    count_response = query_objects_count()
+    count_response = execute_query("get_objects_count", params=None)
     count = int(count_response["results"]["bindings"][0]["count"]["value"])
     last = math.ceil(count / LIMIT)
     
-    results = query_objects(offset=offset)
+    results = execute_query("get_objects", params={"offset": offset})
     
     return render_template('page.html', page="index", data=results, limit=LIMIT, count=count, page_num=page, last=last)
 
