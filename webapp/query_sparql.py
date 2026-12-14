@@ -112,7 +112,7 @@ def construct_query(params):
             )
         )
     
-    #add group by for large geographic distribution visualizations
+    #add group by and order by for large geographic distribution visualizations
     if model == "get_places" and "object_uri" not in params:
         select_query.add_group_by(
             group=GroupBy(
