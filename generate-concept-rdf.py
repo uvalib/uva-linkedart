@@ -299,6 +299,8 @@ def process_concept(table, depth, uri, prefLabel):
         namespace = 'lctgm'
     elif 'id.loc.gov/vocabulary/relators/' in uri:
         namespace = 'relators'
+    elif '/id.loc.gov/vocabulary/ethnographicTerms' in uri:
+        namespace = 'lcet'
     elif 'vocab.getty.edu/aat/' in uri:
         namespace = 'aat'
      
@@ -327,7 +329,7 @@ def process_concept(table, depth, uri, prefLabel):
         #AAT URI for 'role'
         metadata["classified_as"] = "http://vocab.getty.edu/aat/300435108"
         metadata.update(lc_data)
-    elif namespace == 'lcsh' or namespace == 'lcgft' or namespace == 'lctgm':
+    elif namespace == 'lcsh' or namespace == 'lcgft' or namespace == 'lctgm' or namespace == 'lcet':
         lc_data = query_lc(uri)
         metadata["prefLabel"] = lc_data["lc:prefLabel"]
         #add "subject headings" type
@@ -354,9 +356,10 @@ def process_concept(table, depth, uri, prefLabel):
     elif namespace == 'wikidata':
         metadata["prefLabel"] = prefLabel
         
-    #always do a Wikidata reverse lookup for supplemental metadata
-    wd_metadata = query_wikidata(uri)
-    metadata.update(wd_metadata)
+    #do a Wikidata reverse lookup for supplemental metadata, except for LC ethnographicTerms
+    if namespace != "lcet":
+        wd_metadata = query_wikidata(uri)
+        metadata.update(wd_metadata)
         
     entities[uri] = metadata
     time.sleep(1)
@@ -368,14 +371,14 @@ def process_concept(table, depth, uri, prefLabel):
             if broader not in entities:
                 
                 if "geonames.org" in broader:
-                    print("Querying broader concept of", uri, ":", broader)                    
+                    print("Querying broader concept of", uri, ":", broader) 
+                    depth += 1                   
                     process_concept(table, depth, broader, prefLabel=None)
-                    depth += 1
                 else:
                     if depth < 3:
-                        print("Querying broader concept of", uri, ":", broader)                    
+                        print("Querying broader concept of", uri, ":", broader)     
+                        depth += 1               
                         process_concept(table, depth, broader, prefLabel=None)
-                        depth += 1
     
     #look for a Geonames URI in matches and generate the hierarchical structure to integrate LC NAF places with Geonames
     if "matches" in metadata:
@@ -802,7 +805,6 @@ def query_wikidata(uri):
         sparql_query = """
         PREFIX wdt: <http://www.wikidata.org/prop/direct/>
         SELECT * WHERE {
-        SERVICE <ENDPOINT> {
           ?entity wdt:P1014 "ID".
           OPTIONAL {?entity wdt:P4953 ?lcgft}
           OPTIONAL {?entity wdt:P5160 ?lctgm}
@@ -899,51 +901,55 @@ def query_wikidata(uri):
     
     print(f"Querying {uri} in Wikidata ({endpoint_url.split('/')[2]})")   
     
-    response = requests.get(endpoint_url, params={"query": sparql_query.replace("ID", id)}, 
-                            headers={"User-Agent": "EntityNormalization/UVALibrary", "Accept": "application/sparql-results+json"},
-                            timeout=5)
-    
-    status_code = response.status_code
-    
-    if status_code == 200:
-        try:
-            obj = json.loads(response.text)
-        except:
-            print("Error parsing response. Trying again.")
+    try:
+        response = requests.get(endpoint_url, params={"query": sparql_query.replace("ID", id)}, 
+                                headers={"User-Agent": "EntityNormalization/UVALibrary", "Accept": "application/sparql-results+json"},
+                                timeout=5)
+        
+        status_code = response.status_code
+    except:
+        print("Timed out. Trying again.")
+        query_wikidata(uri)
+    else:
+        if status_code == 200:
+            try:
+                obj = json.loads(response.text)
+            except:
+                print("Error parsing response. Trying again.")
+                time.sleep(1)
+                query_wikidata(uri)
+            else:
+                results = []
+                if "results" in obj:
+                    for row in obj["results"]["bindings"]:
+                        for k,v in row.items():
+                            if k == "birth":
+                                if "wd:birth" not in metadata:
+                                    metadata["wd:birth"] = v["value"]
+                            elif k == "death":
+                                if "wd:death" not in metadata:
+                                    metadata["wd:death"] = v["value"]
+                            elif k == "inception":
+                                if "wd:inception" not in metadata:
+                                    metadata["wd:inception"] = v["value"]
+                            elif k == "sexorgender":
+                                if "wd:sexorgender" not in metadata:
+                                    metadata["wd:sexorgender"] = v["value"]
+                            elif k == "entity":
+                                exactMatch = v["value"]
+                                if exactMatch != uri:
+                                    if exactMatch not in matches:
+                                        matches.append(exactMatch)
+                            else:
+                                exactMatch = uri_for_id(k, v["value"])
+                                if exactMatch is not None:
+                                    if exactMatch not in matches:
+                                        matches.append(exactMatch)
+                                    
+        else:
+            print("Received non 200 reponse. Trying again.")
             time.sleep(1)
             query_wikidata(uri)
-        else:
-            results = []
-            if "results" in obj:
-                for row in obj["results"]["bindings"]:
-                    for k,v in row.items():
-                        if k == "birth":
-                            if "wd:birth" not in metadata:
-                                metadata["wd:birth"] = v["value"]
-                        elif k == "death":
-                            if "wd:death" not in metadata:
-                                metadata["wd:death"] = v["value"]
-                        elif k == "inception":
-                            if "wd:inception" not in metadata:
-                                metadata["wd:inception"] = v["value"]
-                        elif k == "sexorgender":
-                            if "wd:sexorgender" not in metadata:
-                                metadata["wd:sexorgender"] = v["value"]
-                        elif k == "entity":
-                            exactMatch = v["value"]
-                            if exactMatch != uri:
-                                if exactMatch not in matches:
-                                    matches.append(exactMatch)
-                        else:
-                            exactMatch = uri_for_id(k, v["value"])
-                            if exactMatch is not None:
-                                if exactMatch not in matches:
-                                    matches.append(exactMatch)
-                                
-    else:
-        print("Received non 200 reponse. Trying again.")
-        time.sleep(1)
-        query_wikidata(uri)
         
     metadata["matches"] = matches             
     return metadata
@@ -965,6 +971,8 @@ def uri_for_id(namespace, id):
             return "http://id.loc.gov/authorities/subjects/" + id
         case "lcgft":
             return "http://id.loc.gov/authorities/genreForms/" + id
+        case "lcet":
+            return "http://id.loc.gov/vocabulary/ethnographicTerms/" + id
         case "relators":
             return "http://id.loc.gov/vocabulary/" + id
         case "fast":
