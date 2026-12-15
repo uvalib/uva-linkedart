@@ -41,14 +41,23 @@
 					<table class="table table-striped">
 						<thead>
 							<tr>
-								<th style="width:50%">Title</th>
+								<th style="width:200px">Thumbnail</th>
+								<th style="width:40%">Title</th>
 								<th style="width:30%">Creator</th>
 								<th>Date</th>
+								
 							</tr>
 						</thead>
 						<tbody>
 						{% for row in data["results"]["bindings"] %}
 							<tr>
+								{% if "thumb" in row %}
+									<td style="width:200px"><a href="{{url_for('page_object')}}?uri={{row['object']['value']}}">
+										<img src="{{row['thumb']['value']}}" alt="Thumnail image depicting {{row['label']['value']}}" title="{{row['label']['value']}}"/>
+									</a></td>
+								{% else %}
+									<td></td>							
+								{% endif %}
 								<td><a href="{{url_for('page_object')}}?uri={{row['object']['value']}}">{{row["label"]["value"]}}</a></td>
 								{% if "creators" in row %}
 									<td>{{row["creators"]["value"]}}</td>

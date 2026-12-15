@@ -82,7 +82,7 @@ def generate_collections_rdf(rows):
     g.bind("geo", opengis)
     
     for row in rows:
-        subject = URIRef("https://search.lib.virginia.edu/collection/" + row[0])
+        subject = URIRef("https://search.lib.virginia.edu/collection/"   row[0])
             
         type = URIRef(la.Set)
         
@@ -948,6 +948,23 @@ def query_wikidata(uri):
                                     
         else:
             print("Received non 200 reponse. Trying again.")
+            
+    response = requests.get(endpoint_url, params={"query": sparql_query.replace("ID", id)}, 
+                            headers={"User-Agent": "EntityNormalization/UVALibrary", "Accept": "application/sparql-results+json"},
+                            timeout=5)
+    
+    if response is False:
+        print("Request timed out, trying again")
+        time.sleep(1)
+        query_wikidata(uri)
+    
+    status_code = response.status_code
+    
+    if status_code == 200:
+        try:
+            obj = json.loads(response.text)
+        except:
+            print("Error parsing response. Trying again.")
             time.sleep(1)
             query_wikidata(uri)
         

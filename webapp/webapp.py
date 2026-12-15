@@ -1,6 +1,6 @@
 """
 Author: Ethan Gruber
-Date modified: July 2026
+Date modified: December 2026
 Function: Simple Python Flask webapp to serve as a layer over SPARQL
 """
 
@@ -9,6 +9,9 @@ from flask import Flask, render_template, request, Response
 from geomet import wkt
 from rdflib import Graph
 from werkzeug.middleware.proxy_fix import ProxyFix
+
+#import local SPARQL queries
+from query_sparql import execute_query
 
 session = requests.Session()
 
@@ -20,112 +23,6 @@ app.wsgi_app = ProxyFix(
     app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1
 )
 
-def query_objects(offset):
-    sparql_query = f"""
-    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-    PREFIX la: <https://linked.art/ns/terms/>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT ?object ?label ?date (group_concat(?creatorLabel; separator="; ") as ?creators) WHERE {{
-      ?object rdf:type  crm:E22_Human-Made_Object ;
-              rdfs:label ?label .
-      OPTIONAL {{?object crm:P108i_was_produced_by/crm:P4_has_time-span/rdfs:label ?date}}
-      OPTIONAL {{?object crm:P108i_was_produced_by/crm:P14_carried_out_by ?creator .
-      ?creator rdfs:label ?creatorLabel}}
-    }} GROUP BY ?object ?label ?date LIMIT {LIMIT} OFFSET {offset}
-    """    
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query, "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )
-    return resp.json()
-
-def query_objects_count():
-    sparql_query = """
-    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    SELECT (COUNT(?object) as ?count) WHERE {
-      ?object rdf:type crm:E22_Human-Made_Object 
-    }
-    """
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query, "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )    
-    return resp.json()
-
-def get_label(uri):
-    sparql_query = f"""
-    PREFIX rdfs:    <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT ?label WHERE {{
-        <{uri}> rdfs:label ?label
-    }}
-    """    
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query, "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )    
-    return resp.json()["results"]["bindings"][0]["label"]["value"]
-
-def query_places():
-    sparql_query = """
-    PREFIX la: <https://linked.art/ns/terms/>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT (count(?object) as ?count) ?prodPlace ?prodPlaceLabel ?prodPlaceCoords ?subjectPlace ?subjectPlaceLabel ?subjectPlaceCoords WHERE {
-      {?object crm:P108i_was_produced_by/crm:P7_took_place_at ?prodPlace .
-        ?prodPlace rdfs:label ?prodPlaceLabel ;
-                   crm:P168_place_is_defined_by ?prodPlaceCoords 
-      }
-      UNION {?object crm:P129_is_about ?subject .
-        ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .
-        ?subjectPlace rdfs:label ?subjectPlaceLabel .
-        {?subjectPlace crm:P168_place_is_defined_by ?subjectPlaceCoords}
-        UNION {?subjectPlace la:equivalent/crm:P168_place_is_defined_by ?subjectPlaceCoords }
-      }
-    } GROUP BY ?prodPlace ?prodPlaceLabel ?prodPlaceCoords ?subjectPlace ?subjectPlaceLabel ?subjectPlaceCoords ORDER BY DESC(?count)
-    """
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query, "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )    
-    return resp.json()
-
-def query_places_for_object(uri):
-    sparql_query = """
-    PREFIX la: <https://linked.art/ns/terms/>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT ?prodPlace ?prodPlaceLabel ?prodPlaceCoords ?subjectPlace ?subjectPlaceLabel ?subjectPlaceCoords WHERE {
-        BIND (<URI> as ?object)
-        {?object crm:P108i_was_produced_by/crm:P7_took_place_at ?prodPlace .
-            ?prodPlace rdfs:label ?prodPlaceLabel ;
-                crm:P168_place_is_defined_by ?prodPlaceCoords 
-        }
-        UNION {?object crm:P129_is_about ?subject .
-        ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .
-          ?subjectPlace rdfs:label ?subjectPlaceLabel .
-        {?subjectPlace crm:P168_place_is_defined_by ?subjectPlaceCoords}
-        UNION {?subjectPlace la:equivalent/crm:P168_place_is_defined_by ?subjectPlaceCoords }
-      }
-    }
-    """
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query.replace("URI", uri), "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )    
-    return resp.json()
-
 #DESCRIBE query for object
 def get_object(uri):
     sparql_query = f"DESCRIBE <{uri}>"
@@ -135,42 +32,7 @@ def get_object(uri):
         headers={"Accept": "text/turtle"},
     )    
     return resp.text
-    
 
-def query_object(uri):
-    sparql_query = """
-    PREFIX la: <https://linked.art/ns/terms/>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT ?object ?label ?place ?placeLabel ?coords ?creator ?creatorLabel ?technique ?techniqueLabel ?type ?typeLabel ?manifest WHERE {
-      BIND (<URI> as ?object)
-      ?object rdfs:label ?label .
-      OPTIONAL {?object crm:P108i_was_produced_by/crm:P7_took_place_at ?place .
-      ?place rdfs:label ?placeLabel .
-        OPTIONAL {?place crm:P168_place_is_defined_by ?coords }}
-      OPTIONAL {
-        {?object crm:P108i_was_produced_by ?prod .
-          ?prod crm:P14_carried_out_by ?creator 
-        OPTIONAL {?prod crm:P32_used_general_technique ?technique .
-          ?technique rdfs:label ?techniqueLabel}}
-        UNION {?object crm:P108i_was_produced_by/crm:P9_consists_of ?part .
-          ?part crm:P14_carried_out_by ?creator
-          OPTIONAL {?part crm:P32_used_general_technique ?technique .
-          ?technique rdfs:label ?techniqueLabel}}
-        ?creator rdfs:label ?creatorLabel
-      }
-      OPTIONAL {?object crm:P2_has_type ?type .
-      ?type rdfs:label ?typeLabel}
-      OPTIONAL {?object crm:P129i_is_subject_of/la:digitally_carried_by/la:access_point ?manifest}
-    }
-    """
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query.replace("URI", uri), "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )    
-    return resp.json()
 
 @app.route('/')
 @app.route('/home')
@@ -178,11 +40,11 @@ def index():
     page = request.args.get('page', 1, type=int)  # Get page number from query params (default = 1)
     offset = (page - 1) * LIMIT
     
-    count_response = query_objects_count()
+    count_response = execute_query(params={"model": "get_objects_count"})
     count = int(count_response["results"]["bindings"][0]["count"]["value"])
     last = math.ceil(count / LIMIT)
     
-    results = query_objects(offset=offset)
+    results = execute_query(params={"model": "get_objects", "offset": offset})
     
     return render_template('page.html', page="index", data=results, limit=LIMIT, count=count, page_num=page, last=last)
 
@@ -254,11 +116,11 @@ def generate_geojson():
     
     #choose which query to execute, one for a specific object URI, or all objects in the endpoint
     if uri:
-        results = query_places_for_object(uri)   
+        results = execute_query({"model": "get_places", "object_uri": uri})   
         maxCount = None
         grade = None     
     else:
-        results = query_places()
+        results = execute_query({"model": "get_places"})
         maxCount = int(results["results"]["bindings"][0]["count"]["value"])
         grade = math.ceil(maxCount / 5)
         
@@ -321,5 +183,5 @@ def derive_radius(count, grade):
 
 
 if __name__ == '__main__':
-    app.run(debug=True, threaded=True)
+    app.run(port=5000,debug=True,use_reloader=True)
 

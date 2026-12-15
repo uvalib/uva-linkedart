@@ -29,6 +29,17 @@
     <xsl:template match="mods:mods">
 
         <xsl:variable name="pid" select="mods:recordInfo/mods:recordIdentifier[@source = 'PID']"/>
+        <xsl:variable name="hmo_uri" select="concat('https://curio.lib.virginia.edu/view/', $pid)"/>   
+        <xsl:variable name="virgo_uri">
+            <xsl:choose>
+                <xsl:when test="mods:recordInfo/mods:recordIdentifier[@source = 'SIRSI']">
+                    <xsl:value-of select="concat('https://search.lib.virginia.edu/sources/uva_library/items/', mods:recordInfo/mods:recordIdentifier[@source = 'SIRSI'])"/>
+                </xsl:when>
+                <xsl:otherwise>
+                    <xsl:value-of select="concat('https://search.lib.virginia.edu/sources/images/items/', $pid)"/>
+                </xsl:otherwise>
+            </xsl:choose>
+        </xsl:variable>
 
         <xsl:variable name="typeOfResource">
             <xsl:choose>
@@ -49,7 +60,7 @@
         </xsl:variable>
 
         <crm:E22_Human-Made_Object>
-            <xsl:attribute name="rdf:about" select="concat('https://search.lib.virginia.edu/sources/images/items/', $pid)"/>
+            <xsl:attribute name="rdf:about" select="$hmo_uri"/>
             <rdfs:label>
                 <xsl:value-of select="mods2la:generateTitle(mods:titleInfo[not(@type)][1])"/>
             </rdfs:label>
@@ -85,7 +96,7 @@
                         'crm:P128_carries'"/>
 
             <xsl:element name="{$carrier_property}">
-                <xsl:attribute name="rdf:resource" select="concat('https://curio.lib.virginia.edu/view/', $pid)"/>
+                <xsl:attribute name="rdf:resource" select="concat($hmo_uri, '#content')"/>
             </xsl:element>
 
             <!-- HMOs that have VisualItems (generally) were created by a Production event -->
@@ -123,6 +134,7 @@
             <xsl:if test="string($pid)">
                 <xsl:call-template name="mods2la:images">
                     <xsl:with-param name="pid" select="$pid"/>
+                    <xsl:with-param name="virgo_uri" select="$virgo_uri"/>
                 </xsl:call-template>
             </xsl:if>
 
@@ -131,7 +143,7 @@
 
         <!-- start of information carrier object -->
         <xsl:element name="{$information_object}">
-            <xsl:attribute name="rdf:about" select="concat('https://curio.lib.virginia.edu/view/', $pid)"/>
+            <xsl:attribute name="rdf:about" select="concat($hmo_uri, '#content')"/>
             <rdfs:label>
                 <xsl:value-of select="concat('Content of ', mods2la:generateTitle(mods:titleInfo[not(@type)][1]))"/>
             </rdfs:label>
@@ -152,7 +164,7 @@
                 
                 <!-- an LO is part of a larger LO in multi-volume works -->
                 <xsl:if test="mods:recordInfo/mods:recordIdentifier[@source = 'SIRSI']">
-                    <crm:P106i_forms_part_of rdf:resource="{concat('https://search.lib.virginia.edu/sources/images/items/', mods:recordInfo/mods:recordIdentifier[@source = 'SIRSI'])}"/>
+                    <crm:P106i_forms_part_of rdf:resource="{$virgo_uri}"/>
                 </xsl:if>
             </xsl:if>
 
@@ -169,6 +181,7 @@
             <xsl:if test="string($pid)">
                 <xsl:call-template name="mods2la:images">
                     <xsl:with-param name="pid" select="$pid"/>
+                    <xsl:with-param name="virgo_uri" select="$virgo_uri"/>
                 </xsl:call-template>
             </xsl:if>
         </xsl:element>
@@ -593,6 +606,7 @@
 
     <xsl:template name="mods2la:images">
         <xsl:param name="pid"/>
+        <xsl:param name="virgo_uri"/>
 
         <!-- get exemplar PID IIIF image from API -->
         <xsl:variable name="manifest-uri" select="concat($manifestBaseURL, replace($pid, ':', '-'))"/>
@@ -604,7 +618,20 @@
         </xsl:variable>
 
         <xsl:variable name="thumbnail-uri" select="$response/xpf:map/xpf:map[@key = 'thumbnail']/xpf:string[@key = '@id']"/>
+        
+        <!-- Virgo webpage -->
+        <crm:P129i_is_subject_of>
+            <crm:E33_Linguistic_Object>
+                <la:digitally_carried_by>
+                    <dig:D1_Digital_Object>
+                        <la:access_point rdf:resource="{$virgo_uri}"/>
+                        <dc:format>text/html</dc:format>
+                    </dig:D1_Digital_Object>
+                </la:digitally_carried_by>
+            </crm:E33_Linguistic_Object>
+        </crm:P129i_is_subject_of>
 
+        <!-- IIIF manifest -->
         <crm:P129i_is_subject_of>
             <crm:E33_Linguistic_Object>
                 <la:digitally_carried_by>
@@ -616,6 +643,8 @@
                 </la:digitally_carried_by>
             </crm:E33_Linguistic_Object>
         </crm:P129i_is_subject_of>
+        
+        <!-- thumbnail -->
         <crm:P138i_has_representation>
             <crm:VisualItem>
                 <la:digitally_shown_by>
