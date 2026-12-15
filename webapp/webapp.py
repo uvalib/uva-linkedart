@@ -9,6 +9,7 @@ from flask import Flask, render_template, request, Response
 from geomet import wkt
 from rdflib import Graph
 from werkzeug.middleware.proxy_fix import ProxyFix
+import werkzeug.exceptions 
 
 #import local SPARQL queries
 from query_sparql import execute_query
@@ -23,17 +24,9 @@ app.wsgi_app = ProxyFix(
     app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1
 )
 
-#DESCRIBE query for object
-def get_object(uri):
-    sparql_query = f"DESCRIBE <{uri}>"
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query, "format": "ttl"},
-        headers={"Accept": "text/turtle"},
-    )    
-    return resp.text
-
-
+#-------------------
+# PAGES
+#-------------------
 @app.route('/')
 @app.route('/home')
 def index():
@@ -53,18 +46,24 @@ def page_object():
     #uri = "https://search.lib.virginia.edu/sources/images/items/u1002440"
     uri = request.args.get('uri')
     
+    
+    if uri is None:
+        return handle_bad_request(e="Object URI not set")
+    
     if uri:
+        hasCoords = False
         metadata = {}
         types = {}
         places = {}
         creators = {}
         
-        hasCoords = False
+        has_coords_response = execute_query(params={"model": "object_has_coords", "object_uri": uri})
+        hasCoords = has_coords_response["boolean"]
         
-        results = query_object(uri)
+        results = execute_query(params={"model": "get_object", "object_uri": uri})
         
-        ttl = get_object(uri)
-        metadata["ttl"] = ttl
+        #ttl = get_object(uri)
+        #metadata["ttl"] = ttl
         
         if "results" in results:
         
@@ -75,18 +74,14 @@ def page_object():
                     metadata["label"] = row["label"]["value"]        
                 if "manifest" not in metadata and "manifest" in row:
                     metadata["manifest"] = row["manifest"]["value"]
+                if "webpage" not in metadata and "webpage" in row:
+                    metadata["webpage"] = row["webpage"]["value"]
                 if "type" in row:
                     if row["type"]["value"] not in types:
                         types[row["type"]["value"]] = row["typeLabel"]["value"]
                 if "place" in row:
                     if row["place"]["value"] not in places:
-                        places[row["place"]["value"]] = {"label": row["placeLabel"]["value"]}
-                        
-                        if "coords" in row:
-                            if len(row["coords"]["value"]) > 0:
-                                places[row["place"]["value"]]["coords"] = row["coords"]["value"]
-                                hasCoords = True
-                        
+                        places[row["place"]["value"]] = {"label": row["placeLabel"]["value"]}                        
                 if "creator" in row:
                     if row["creator"]["value"] not in creators:
                         creators[row["creator"]["value"]] = {"label" : row["creatorLabel"]["value"]}
@@ -109,7 +104,10 @@ def page_object():
         
     else:
         return render_template('page.html', page="index", data=None) 
-    
+  
+#-------------------
+# APIs
+#-------------------  
 @app.route('/getGeo')
 def generate_geojson():
     uri = request.args.get('uri')
@@ -163,6 +161,16 @@ def generate_geojson():
     
     return geoJson    
 
+#-------------------
+# ERROR HANDLING
+#-------------------
+@app.errorhandler(werkzeug.exceptions.BadRequest)
+def handle_bad_request(e):
+    return 'bad request!', 400
+
+#-------------------
+# HELPERS
+#-------------------
 def derive_radius(count, grade):
     radius = 5
     

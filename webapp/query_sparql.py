@@ -13,6 +13,7 @@ SPARQL_ENDPOINT = "http://localhost:3030/uvalib/query"
 LIMIT = 10
 PREFIXES = {"rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
             "la": "https://linked.art/ns/terms/",
+            "dc": "http://purl.org/dc/elements/1.1/",
             "crm": "http://www.cidoc-crm.org/cidoc-crm/",
             "rdfs": "http://www.w3.org/2000/01/rdf-schema#"}
 
@@ -21,6 +22,12 @@ prod_creation_join = Triple(subject="?object", predicate="crm:P108i_was_produced
 
 def construct_query(params):  
     model = params["model"]
+    #return static query for HMO
+    if model == "get_object":
+        return object_query.replace("URI", params["object_uri"])
+    
+    if model == "object_has_coords":
+        return object_coords_query.replace("URI", params["object_uri"])
     
     #SELECT STATEMENT WITH VARIABLES
     if model == "get_objects":
@@ -38,12 +45,11 @@ def construct_query(params):
         select_query.add_variables(variables=["(COUNT(?object) as ?count)"])
         
     if model == "get_places":
-        select_query = SPARQLSelectQuery()
+        select_query = SPARQLSelectQuery(distinct=True)
         variables = ["?prodPlace", "?prodPlaceLabel", "?prodPlaceCoords", "?subjectPlace", "?subjectPlaceLabel", "?subjectPlaceCoords"]
         if "object_uri" not in params:
-            variables.append("(count(?object) as ?count)")
+            variables.append("(count(?object) as ?count)")            
         select_query.add_variables(variables=variables)
-                
 
     #PREFIXES
     for prefix, uri in PREFIXES.items():
@@ -61,6 +67,11 @@ def construct_query(params):
                  
     if model == "get_places":
         where_pattern.add_triples(triples=[Triple(subject="?object", predicate="rdf:type", object="crm:E22_Human-Made_Object")])
+        
+        if "object_uri" in params:
+            #where_pattern.add_binding(binding=Binding(value=uri_o(params["object_uri"]), variable="?object"))
+        
+            where_pattern.add_filter(filter=Filter(expression=f"?object = <{params['object_uri']}>"))
         
         prod_place, subject_place = query_places(model, prodPlace="?prodPlace", subjectPlace="?subjectPlace")
             
@@ -204,6 +215,7 @@ def query_places(model, prodPlace, subjectPlace):
     
     return prod_place, subject_place
 
+#repeatable union query for getting coordinates from a place or its equivalent place URI
 def get_coords(s):
     o = f"{s}Coords"
     place_coords = SPARQLGraphPattern()
@@ -217,95 +229,12 @@ def get_coords(s):
 def uri_o(uri):    
     return uri if uri[0] == "?" else f"<{uri}>"
 
-def query_places_for_object(uri):
-    sparql_query = """
-    PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-    PREFIX la: <https://linked.art/ns/terms/>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT ?prodPlace ?prodPlaceLabel ?prodPlaceCoords ?subjectPlace ?subjectPlaceLabel ?subjectPlaceCoords WHERE {
-      BIND (<URI> as ?object)
-      {?object crm:P108i_was_produced_by/crm:P7_took_place_at ?prodPlace .
-        ?prodPlace rdfs:label ?prodPlaceLabel ;
-                   crm:P168_place_is_defined_by ?prodPlaceCoords 
-      }
-      UNION {?object crm:P128_carries ?infoObject .
-        ?infoObject crm:P94i_was_created_by/crm:P7_took_place_at ?prodPlace .
-        ?prodPlace rdfs:label ?prodPlaceLabel ;
-                   crm:P168_place_is_defined_by ?prodPlaceCoords 
-      }
-      UNION {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
-        {?infoObject crm:P129_is_about ?subjectPlace }
-        UNION {?infoObject crm:P129_is_about ?subject .
-        ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .}
-        ?subjectPlace rdf:type crm:E53_Place ;
-           rdfs:label ?subjectPlaceLabel .
-        {?subjectPlace crm:P168_place_is_defined_by ?subjectPlaceCoords}
-        UNION {?subjectPlace la:equivalent/crm:P168_place_is_defined_by ?subjectPlaceCoords }
-      }
-    }
-    """
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query.replace("URI", uri), "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )    
-    return resp.json()
-
-#DESCRIBE query for object
-def get_object(uri):
-    sparql_query = f"DESCRIBE <{uri}>"
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query, "format": "ttl"},
-        headers={"Accept": "text/turtle"},
-    )    
-    return resp.text
-    
-
-def query_object(uri):
-    sparql_query = """
-    PREFIX la: <https://linked.art/ns/terms/>
-    PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
-    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-    SELECT ?object ?label ?place ?placeLabel ?coords ?creator ?creatorLabel ?technique ?techniqueLabel ?type ?typeLabel ?manifest WHERE {
-      BIND (<URI> as ?object)
-      ?object rdfs:label ?label .
-      OPTIONAL {?object crm:P108i_was_produced_by/crm:P7_took_place_at ?place .
-      ?place rdfs:label ?placeLabel .
-        OPTIONAL {?place crm:P168_place_is_defined_by ?coords }}
-      OPTIONAL {
-        {?object crm:P108i_was_produced_by|crm:P128_carries/crm:P94i_was_created_by|crm:P65_shows_visual_item/crm:P94i_was_created_by ?prod .
-          ?prod crm:P14_carried_out_by ?creator 
-        OPTIONAL {?prod crm:P32_used_general_technique ?technique .
-          ?technique rdfs:label ?techniqueLabel}}
-        UNION {?object crm:P108i_was_produced_by/crm:P9_consists_of ?part .
-          ?part crm:P14_carried_out_by ?creator
-          OPTIONAL {?part crm:P32_used_general_technique ?technique .
-          ?technique rdfs:label ?techniqueLabel}}
-        ?creator rdfs:label ?creatorLabel
-      }
-      OPTIONAL {?object crm:P2_has_type ?type .
-      ?type rdfs:label ?typeLabel}
-      OPTIONAL {?object crm:P129i_is_subject_of/la:digitally_carried_by/la:access_point ?manifest}
-    }
-    """
-    
-    resp = session.get(
-        SPARQL_ENDPOINT,
-        params={"query": sparql_query.replace("URI", uri), "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )    
-    return resp.json()
-    
-
 def execute_query(params):
     sparql_query = construct_query(params)
-    print(sparql_query)
+    #print(sparql_query)
     
     
-    if "SELECT" in sparql_query:
+    if "SELECT" in sparql_query or "ASK" in sparql_query:
         resp = session.get(
             SPARQL_ENDPOINT,
             params={"query": sparql_query, "format": "json"},
@@ -320,7 +249,78 @@ def execute_query(params):
             headers={"Accept": "text/turtle"}
         )   
         return resp.json()
-    
+ 
+#------------------------------
+# STATIC OR NEAR STATIC QUERIES
+#------------------------------
+object_query = """
+PREFIX la: <https://linked.art/ns/terms/>
+PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX dc: <http://purl.org/dc/elements/1.1/>
+
+ SELECT ?object ?label ?place ?placeLabel ?creator ?creatorLabel ?technique ?techniqueLabel ?type ?typeLabel ?manifest ?webpage WHERE {
+   BIND (<URI> as ?object)
+   ?object rdfs:label ?label .  
+   OPTIONAL {
+   {?object crm:P108i_was_produced_by ?prod}
+   UNION {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
+   ?infoObject crm:P94i_was_created_by ?prod}
+   OPTIONAL {?prod crm:P7_took_place_at ?place ;
+                   rdfs:label ?placeLabel .
+    OPTIONAL {?place crm:P168_place_is_defined_by ?coords}}
+   OPTIONAL {
+    {?prod crm:P14_carried_out_by ?creator .
+      OPTIONAL {?prod crm:P32_used_general_technique ?technique .
+       ?technique rdfs:label ?techniqueLabel}}
+     UNION {?prod crm:P9_consists_of ?part .
+      ?part crm:P14_carried_out_by ?creator .
+    OPTIONAL {?part crm:P32_used_general_technique ?technique .
+      ?technique rdfs:label ?techniqueLabel}}
+    }
+    ?creator rdfs:label ?creatorLabel
+  }
+  OPTIONAL {?object crm:P2_has_type ?type .
+   ?type rdfs:label ?typeLabel}
+  OPTIONAL {?object crm:P129i_is_subject_of/la:digitally_carried_by ?dom .
+   ?dom la:access_point ?manifest ;
+       dc:format ?format FILTER (contains(?format, "iiif"))}
+  OPTIONAL {?object crm:P129i_is_subject_of/la:digitally_carried_by ?dow .
+   ?dow la:access_point ?webpage ;
+       dc:format "text/html"}
+}
+    """
+
+object_coords_query = """
+PREFIX la: <https://linked.art/ns/terms/>
+PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX dc: <http://purl.org/dc/elements/1.1/>
+
+ASK {
+   BIND (<URI> as ?object)
+   {
+     {?object crm:P108i_was_produced_by ?prod .
+     ?prod crm:P7_took_place_at ?place .
+     ?place crm:P168_place_is_defined_by ?coords}
+     UNION {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
+     ?infoObject crm:P94i_was_created_by ?prod .
+     ?prod crm:P7_took_place_at ?place .
+     ?place crm:P168_place_is_defined_by ?coords}
+   }
+   UNION {
+      {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
+      ?infoObject crm:P129_is_about ?subjectPlace .
+      ?subjectPlace a crm:E53_Place .
+      ?subjectPlace crm:P168_place_is_defined_by|la:equivalent/crm:P168_place_is_defined_by ?coords}
+     UNION {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
+      ?infoObject crm:P129_is_about ?subject .
+      ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .
+      ?subjectPlace a crm:E53_Place .
+      ?subjectPlace crm:P168_place_is_defined_by|la:equivalent/crm:P168_place_is_defined_by ?coords}   
+  }
+}
+"""
 
 def main():
     parser = argparse.ArgumentParser()

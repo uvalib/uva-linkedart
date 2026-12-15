@@ -85,6 +85,8 @@
 			    <div class="col-md-12 content">			    
 				     <h1>{{data["label"]}}</h1>
 				     <p><strong>Permalink: </strong><code><a href="{{data['uri']}}">{{data['uri']}}</a></code>
+				     <br/>
+				     <strong>Catalog: </strong><code><a href="{{data['webpage']}}">{{data['webpage']}}</a></code>
 				     </p>
 				     
 				     <div class="uv" id="uv"></div>
@@ -137,17 +139,8 @@
 			    		<span id="iiif-manifest">{{data["manifest"]}}</span>
 			    		<span id="geo-path">{{url_for('generate_geojson')}}</span>
 			    	</div>
-			    	
-			    	<
 			    </div>
 			    
-			    <div class="col-md-12 content">
-			    <h2>Data</h2>
-			    	<code>
-			    		<pre>{{data["ttl"]}}</pre>
-		    		</code>
-			    </div>
-			        
 			    {% else %}
 				    <div class="col-md-12 content">
 				    	<h1>Not a page</h1>
