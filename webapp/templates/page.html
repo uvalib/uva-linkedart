@@ -12,16 +12,7 @@
      	<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
     	<script src="{{url_for('static', filename='app.js')}}"></script>  
         <script src="{{url_for('static', filename='leaflet.ajax.min.js')}}"></script> 
-        <style type="text/css">
-        	#map { 
-        		height: 300px; 
-        		width: 100%;
-        	}
-        	#uv {
-		        width: 100%;
-		        height: 668px;
-		      }
-        </style>
+        <link rel="stylesheet" href="{{url_for('static', filename='app.css')}}"/>
     </head>
     <body>        
     	{% include 'nav.html' %}
@@ -33,6 +24,8 @@
 					<h1>Linked Art SPARQL Demo</h1>
 					
 					<h2>Example Results</h2>
+					
+					<div id="map"></div>
 					
 					{% if data["results"]["bindings"]|length > 0 %}                    
                         {% include 'pagination.html' %}                        
@@ -73,10 +66,8 @@
 						{% endfor %}
 						</tbody>					
 					</table>
-					
-					 <div id="map"></div>
 					 
-					 <div class="hidden">
+					 <div class="invisible">
 					 	<span id="geo-path">{{url_for('generate_geojson')}}</span>
 					 </div>
 					
@@ -89,16 +80,18 @@
 				     <strong>Catalog: </strong><code><a href="{{data['webpage']}}">{{data['webpage']}}</a></code>
 				     </p>
 				     
-				     <div class="uv" id="uv"></div>
+				     {% if "manifest" in data %}
+				     	<div class="uv" id="uv"></div>
+				     {% endif %}
 				</div>     
 			
 				<div class="col-md-6 content">
 					<h2>About</h2>
-					<dl class="dl-horizontal">
+					<dl class="row">
 						{% if "creators" in data %}
 						
-						<dt>Creator</dt>
-						<dd>
+						<dt class="col-md-3">Creator</dt>
+						<dd class="col-md-9">
 							{% for uri, node in data["creators"].items() %}
 							<a href="{{uri}}" title="{{node['label']}}">{{node["label"]}}</a>
 								{% if "technique" in node %}
@@ -111,8 +104,8 @@
 						
 						{% if "types" in data %}
 						
-						<dt>Type</dt>
-						<dd>
+						<dt class="col-md-3">Type</dt>
+						<dd class="col-md-9">
 							{% for uri, label in data["types"].items() %}
 							<a href="{{uri}}" title="{{label}}">{{label}}</a><br/>
 							{% endfor %}
@@ -120,8 +113,8 @@
 						{% endif %}
 						{% if "places" in data %}
 						
-						<dt>Production Place</dt>
-						<dd>
+						<dt class="col-md-3">Creation Place</dt>
+						<dd class="col-md-9">
 							{% for uri, node in data["places"].items() %}
 							<a href="{{uri}}" title="{{node['label']}}">{{node["label"]}}</a><br/>
 							{% endfor %}

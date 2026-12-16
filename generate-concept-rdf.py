@@ -362,7 +362,7 @@ def process_concept(table, depth, uri, prefLabel):
         metadata.update(wd_metadata)
         
     entities[uri] = metadata
-    time.sleep(1)
+    time.sleep(0.5)
     
     #if there is a broader concept URI in the concept, then iterate through parents if they are not in entities already. Only go 3 levels deep for any non-Geonames URI
     if "broader" in metadata:
@@ -893,61 +893,66 @@ def query_wikidata(uri):
           OPTIONAL {?entity wdt:P570 ?death}
           OPTIONAL {?entity wdt:P571 ?inception}
         }
-        """
+        """      
+    
     
     index = round(random.uniform(0, 1))
     endpoint_url = WIKIDATA_ENDPOINT[index]
     
     print(f"Querying {uri} in Wikidata ({endpoint_url.split('/')[2]})")   
     
-    response = requests.get(endpoint_url, params={"query": sparql_query.replace("ID", id)}, 
-                            headers={"User-Agent": "EntityNormalization/UVALibrary", "Accept": "application/sparql-results+json"},
-                            timeout=5)
-    
-    status_code = response.status_code
-    
-    if status_code == 200:
-        try:
-            obj = json.loads(response.text)
-        except:
-            print("Error parsing response. Trying again.")
-            time.sleep(1)
-            return query_wikidata(uri)
-        else:            
-            results = []
-            if "results" in obj:
-                for row in obj["results"]["bindings"]:
-                    for k,v in row.items():
-                        if k == "birth":
-                            if "wd:birth" not in metadata:
-                                metadata["wd:birth"] = v["value"]
-                        elif k == "death":
-                            if "wd:death" not in metadata:
-                                metadata["wd:death"] = v["value"]
-                        elif k == "inception":
-                            if "wd:inception" not in metadata:
-                                metadata["wd:inception"] = v["value"]
-                        elif k == "sexorgender":
-                            if "wd:sexorgender" not in metadata:
-                                metadata["wd:sexorgender"] = v["value"]
-                        elif k == "coords":
-                            if "wd:coords" not in metadata:
-                                metadata["wd:coords"] = v["value"]   
-                        elif k == "entity":
-                            exactMatch = v["value"]
-                            if exactMatch != uri:
-                                if exactMatch not in matches:
-                                    matches.append(exactMatch)
-                        else:
-                            exactMatch = uri_for_id(k, v["value"])
-                            if exactMatch is not None:
-                                if exactMatch not in matches:
-                                    matches.append(exactMatch)
-                                
-    else:
-        print("Received non 200 reponse. Trying again.")
-        time.sleep(1)
+    try:
+        response = requests.get(endpoint_url, params={"query": sparql_query.replace("ID", id)}, 
+                                headers={"User-Agent": "EntityNormalization/UVALibrary", "Accept": "application/sparql-results+json"},
+                                timeout=5)
+        
+        status_code = response.status_code
+    except:
+        print("Timed out. Trying again.")
         return query_wikidata(uri)
+    else:
+        if status_code == 200:
+            try:
+                obj = json.loads(response.text)
+            except:
+                print("Error parsing response. Trying again.")
+                #time.sleep(1)
+                return query_wikidata(uri)
+            else:
+                results = []
+                if "results" in obj:
+                    for row in obj["results"]["bindings"]:
+                        for k,v in row.items():
+                            if k == "birth":
+                                if "wd:birth" not in metadata:
+                                    metadata["wd:birth"] = v["value"]
+                            elif k == "death":
+                                if "wd:death" not in metadata:
+                                    metadata["wd:death"] = v["value"]
+                            elif k == "inception":
+                                if "wd:inception" not in metadata:
+                                    metadata["wd:inception"] = v["value"]
+                            elif k == "sexorgender":
+                                if "wd:sexorgender" not in metadata:
+                                    metadata["wd:sexorgender"] = v["value"]
+                            elif k == "coords":
+                                if "wd:coords" not in metadata:
+                                    metadata["wd:coords"] = v["value"]
+                            elif k == "entity":
+                                exactMatch = v["value"]
+                                if exactMatch != uri:
+                                    if exactMatch not in matches:
+                                        matches.append(exactMatch)
+                            else:
+                                exactMatch = uri_for_id(k, v["value"])
+                                if exactMatch is not None:
+                                    if exactMatch not in matches:
+                                        matches.append(exactMatch)
+                                    
+        else:
+            print("Received non 200 response. Trying again.")
+            #time.sleep(1)
+            return query_wikidata(uri)
         
     metadata["matches"] = matches             
     return metadata

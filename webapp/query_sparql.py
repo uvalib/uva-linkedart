@@ -9,7 +9,8 @@ from SPARQLBurger.SPARQLQueryBuilder import *
 
 session = requests.Session()
 
-SPARQL_ENDPOINT = "http://localhost:3030/uvalib/query"
+SPARQL_SERVER = "http://localhost:3030/"
+SPARQL_ENDPOINT = f"{SPARQL_SERVER}uvalib/query"
 LIMIT = 10
 PREFIXES = {"rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
             "la": "https://linked.art/ns/terms/",
@@ -20,14 +21,21 @@ PREFIXES = {"rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
 #a repeatable join of the HMO production and the creation of the Information Object carried by the HMO
 prod_creation_join = Triple(subject="?object", predicate="crm:P108i_was_produced_by|crm:P128_carries/crm:P94i_was_created_by", object="?prod")
 
+#------------------------------
+# PROGRAMMATICALLY GENERATE SPARQL SELET QUERY BASED ON PARAMS
+#------------------------------
 def construct_query(params):  
     model = params["model"]
     #return static query for HMO
     if model == "get_object":
-        return object_query.replace("URI", params["object_uri"])
-    
+        return object_query.replace("URI", params["object_uri"])    
     if model == "object_has_coords":
-        return object_coords_query.replace("URI", params["object_uri"])
+        return object_coords_query.replace("URI", params["object_uri"])    
+    if model == "describe_resource":
+        if "resource_uri" in params:
+            return describe_resource_query.replace("URI", params["resource_uri"])
+    if model == "get_places" and "place" in params:
+        return place_query.replace("URI", params["place"])
     
     #SELECT STATEMENT WITH VARIABLES
     if model == "get_objects":
@@ -226,13 +234,13 @@ def get_coords(s):
     
     return place_coords, related_place_coords    
 
-def uri_o(uri):    
-    return uri if uri[0] == "?" else f"<{uri}>"
-
+#------------------------
+# GET SPARQL QUERY AND EXECUTE REQUEST
+#------------------------------
 def execute_query(params):
     sparql_query = construct_query(params)
+    #uncomment below for troubleshooting
     #print(sparql_query)
-    
     
     if "SELECT" in sparql_query or "ASK" in sparql_query:
         resp = session.get(
@@ -248,7 +256,7 @@ def execute_query(params):
             params={"query": sparql_query, "format": "ttl"},
             headers={"Accept": "text/turtle"}
         )   
-        return resp.json()
+        return resp.text
  
 #------------------------------
 # STATIC OR NEAR STATIC QUERIES
@@ -261,25 +269,23 @@ PREFIX dc: <http://purl.org/dc/elements/1.1/>
 
  SELECT ?object ?label ?place ?placeLabel ?creator ?creatorLabel ?technique ?techniqueLabel ?type ?typeLabel ?manifest ?webpage WHERE {
    BIND (<URI> as ?object)
-   ?object rdfs:label ?label .  
-   OPTIONAL {
+   ?object rdfs:label ?label . 
    {?object crm:P108i_was_produced_by ?prod}
    UNION {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
-   ?infoObject crm:P94i_was_created_by ?prod}
-   OPTIONAL {?prod crm:P7_took_place_at ?place ;
-                   rdfs:label ?placeLabel .
-    OPTIONAL {?place crm:P168_place_is_defined_by ?coords}}
+   ?infoObject crm:P94i_was_created_by ?prod} 
+   OPTIONAL {?prod crm:P7_took_place_at ?place .
+    ?place rdfs:label ?placeLabel}
    OPTIONAL {
     {?prod crm:P14_carried_out_by ?creator .
+      ?creator rdfs:label ?creatorLabel
       OPTIONAL {?prod crm:P32_used_general_technique ?technique .
        ?technique rdfs:label ?techniqueLabel}}
      UNION {?prod crm:P9_consists_of ?part .
       ?part crm:P14_carried_out_by ?creator .
+      ?creator rdfs:label ?creatorLabel .
     OPTIONAL {?part crm:P32_used_general_technique ?technique .
-      ?technique rdfs:label ?techniqueLabel}}
-    }
-    ?creator rdfs:label ?creatorLabel
-  }
+      ?technique rdfs:label ?techniqueLabel}}      
+    }    
   OPTIONAL {?object crm:P2_has_type ?type .
    ?type rdfs:label ?typeLabel}
   OPTIONAL {?object crm:P129i_is_subject_of/la:digitally_carried_by ?dom .
@@ -289,7 +295,7 @@ PREFIX dc: <http://purl.org/dc/elements/1.1/>
    ?dow la:access_point ?webpage ;
        dc:format "text/html"}
 }
-    """
+"""
 
 object_coords_query = """
 PREFIX la: <https://linked.art/ns/terms/>
@@ -322,12 +328,48 @@ ASK {
 }
 """
 
+place_query = """
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX la: <https://linked.art/ns/terms/>
+PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX dc: <http://purl.org/dc/elements/1.1/>
+
+ SELECT ?place ?placeLabel ?coords ?child ?childLabel ?childCoords WHERE {
+   BIND (<URI> as ?place)
+   ?place rdfs:label ?placeLabel  
+  OPTIONAL {
+    {?place crm:P168_place_is_defined_by ?coords}
+    UNION {?place la:equivalent/crm:P168_place_is_defined_by ?coords}
+  }
+  OPTIONAL {?place ^crm:P9_falls_within+ ?child .
+    ?child rdfs:label ?childLabel .
+    {?child crm:P168_place_is_defined_by ?childCoords}
+    UNION {?child la:equivalent/crm:P168_place_is_defined_by ?childCoords}}
+}
+"""
+
+describe_resource_query = """
+PREFIX la: <https://linked.art/ns/terms/>
+PREFIX crm: <http://www.cidoc-crm.org/cidoc-crm/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX dc: <http://purl.org/dc/elements/1.1/>
+
+DESCRIBE <URI>
+"""
+
+#-------------------
+# HELPERS
+#-------------------
+def uri_o(uri):    
+    return uri if uri[0] == "?" else f"<{uri}>"
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default="get_objects", help="Set SPARQL query model based on pipeline")
     args = parser.parse_args()
     
-    params =  {"model": args.model, "offset": 0, "type": "http://vocab.getty.edu/aat/300393160"}
+    params =  {"model": args.model, "offset": 0, "place": "https://sws.geonames.org/4752031/"}
     
     response = execute_query(params)
     print(response)
