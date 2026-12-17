@@ -1,6 +1,6 @@
 """
 Author: Ethan Gruber
-Date: November 2026
+Date: December 2026
 Function: Generate RDF for concepts connected to Linked Art/CIDOC-CRM objects
 """
 
@@ -602,32 +602,22 @@ def query_getty(uri):
     metadata = {}
     broaderConcepts = []
     
-    g = Graph()
-    getty = Namespace("http://vocab.getty.edu/ontology#")
-    xl = Namespace("http://www.w3.org/2008/05/skos-xl#")
+    #December 2026: rewriting from RDF parsing to Linked Art JSON-LD parsing
+    url = "https://data.getty.edu/vocab/aat/" + uri.split("/")[-1]
+    response = requests.get(url, headers={"User-Agent": "EntityNormalization/UVALibrary"})
     
-    url = uri + ".rdf"
-    g.parse(url)
-    entity = URIRef(uri)
-    
-    metadata["type"] = "crm:E55_Type" 
-    
-    for s, p, o in g.triples((entity, SKOS.prefLabel, None)):
-        #include US locale for English to distinguish between potential us-gb variations
-        if o.language == 'en' or o.language == 'en-us':
-            metadata["getty:prefLabel"] = str(o)
-    
-    for s, p, o in g.triples((entity, SKOS.broader, None)):
-        broader = str(o)
-        broaderConcepts.append(broader)
+    if response.status_code == 200:
+        obj = response.json()
+        metadata["getty:prefLabel"] = obj["_label"]
         
-    if len(broaderConcepts) > 0:
-        metadata["broader"] = broaderConcepts
+        if "broader" in obj:
+            for broader in obj["broader"]:
+                broaderConcepts.append(broader["id"])
+                
+        if len(broaderConcepts) > 0:
+            metadata["broader"] = broaderConcepts
     
     #disable descriptions to save space for now    
-    #desc = query_getty_sparql(uri)
-    #if desc is not None:
-    #    metadata["description"] = desc
     
     return metadata
 
