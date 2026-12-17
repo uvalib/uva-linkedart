@@ -40,16 +40,8 @@ app.wsgi_app = ProxyFix(
 @app.route('/')
 @app.route('/home')
 def index():
-    page = request.args.get('page', 1, type=int)  # Get page number from query params (default = 1)
-    offset = (page - 1) * LIMIT
     
-    count_response = execute_query(params={"model": "get_objects_count"})
-    count = int(count_response["results"]["bindings"][0]["count"]["value"])
-    last = math.ceil(count / LIMIT)
-    
-    results = execute_query(params={"model": "get_objects", "offset": offset})
-    
-    return render_template('page.html', page="index", data=results, limit=LIMIT, count=count, page_num=page, last=last)
+    return render_template('page.html', page="index")
 
 @app.route('/entity')
 def page_entity():
@@ -155,6 +147,7 @@ def generate_geojson():
         if ((entity, RDF.type, URIRef("http://www.cidoc-crm.org/cidoc-crm/E22_Human-Made_Object")) in g) == True:
             params["object_uri"] = uri  
         elif ((entity, RDF.type, CRM.E55_Type ) in g) == True:
+            #need to distinguish between AAT HMO types and subjects here
             params["type"] = uri
         elif ((entity, RDF.type, CRM.E21_Person ) in g) or ((entity, RDF.type, CRM.E74_Group ) in g) == True:
             params["creator"] = uri
@@ -177,6 +170,49 @@ def generate_geojson():
     geoJson["features"] = features
     
     return geoJson    
+
+#-------------------
+# AJAX components
+#-------------------
+@app.route('/api/get_objects', methods=['GET', 'POST'])
+def get_objects_ajax():
+    uri = request.args.get('uri', '')
+    page = request.args.get('page', 1, type=int)  # Get page number from query params (default = 1)
+    offset = (page - 1) * LIMIT
+    
+    params = {"model": "get_objects", "offset": offset}
+    count_params = {"model": "get_objects_count"}
+    
+    #choose which query to execute, one for a specific object URI, or all objects in the endpoint
+    if len(uri) > 0:
+        #get the resource at the URI to evaluate its class for constructing the geographic SPARQL query
+        g = Graph()
+        results = execute_query(params={"model": "describe_resource", "resource_uri": uri})
+        g.parse(data=results)
+        
+        entity = URIRef(uri)
+        
+        if ((entity, RDF.type, CRM.E55_Type ) in g) == True:
+            #need to distinguish between AAT HMO types and subjects here
+            params["type"] = uri
+            count_params["type"] = uri
+        elif ((entity, RDF.type, CRM.E21_Person ) in g) or ((entity, RDF.type, CRM.E74_Group ) in g) == True:
+            params["creator"] = uri
+            count_params["creator"] = uri
+        elif ((entity, RDF.type, CRM.E53_Place ) in g) == True:
+            params["place"] = uri
+            count_params["place"] = uri     
+
+    count_response = execute_query(params=count_params)
+    response = execute_query(params=params)
+    
+    if "results" not in count_response:
+        return handle_bad_request(e="No results for query")
+    
+    count = int(count_response["results"]["bindings"][0]["count"]["value"])
+    last = math.ceil(count / LIMIT)
+        
+    return render_template('get_objects.html', data=response, uri=uri, limit=LIMIT, count=count, page_num=page, last=last)
 
 #-------------------
 # ERROR HANDLING
@@ -224,7 +260,7 @@ def construct_geojson_for_place(results):
         if "childCoords" in row:
             uri = row["child"]["value"]
             if uri not in places:
-                feature = {"type": "Feature", "name": row["placeLabel"]["value"]}
+                feature = {"type": "Feature", "name": row["childLabel"]["value"]}
                 geometry = wkt.loads(row["childCoords"]["value"])
                 feature["geometry"] = geometry
                 feature["properties"] = {"toponym": row["childLabel"]["value"], "gazetteer_uri": uri, "type": "place", "radius": 5}

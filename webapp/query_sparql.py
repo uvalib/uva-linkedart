@@ -70,6 +70,20 @@ def construct_query(params):
     
     #add basic object query triples
     if "get_objects" in model:
+        #if it is a get_objects query for a place URI, then include equivalents in the query
+        if "place" in params:
+            place_pattern = SPARQLGraphPattern()
+            place_pattern.add_triples(triples=[Triple(subject="?place", predicate="rdf:type", object="crm:E53_Place")])
+            place_pattern.add_filter(filter=Filter(expression=f"?place = <{params['place']}>"))
+            
+            eq_place_pattern = SPARQLGraphPattern(union=True)
+            eq_place_pattern.add_triples(triples=[Triple(subject="?eq", predicate="la:equivalent", object="?place")])
+            eq_place_pattern.add_filter(filter=Filter(expression=f"?eq = <{params['place']}>"))
+            
+            where_pattern.add_nested_graph_pattern(graph_pattern=place_pattern)
+            where_pattern.add_nested_graph_pattern(graph_pattern=eq_place_pattern)
+        
+        #general query of HMO + rdfs:label for objects
         where_pattern.add_triples(triples=[Triple(subject="?object", predicate="rdf:type", object="crm:E22_Human-Made_Object"),
                  Triple(subject="?object", predicate="rdfs:label", object="?label")])
                  
@@ -124,12 +138,13 @@ def construct_query(params):
         )
         where_pattern.add_nested_graph_pattern(optional_thumb)
         
-        #GROUP BY applies only to get_objects presently
-        select_query.add_group_by(
-            group=GroupBy(
-                variables=variables[0:-1]
+        #GROUP BY applies only to get_objects presently, exclude from creator queries
+        if "creator" not in params:
+            select_query.add_group_by(
+                group=GroupBy(
+                    variables=variables[0:-1]
+                )
             )
-        )
     
     #add group by and order by for large geographic distribution visualizations
     if model == "get_places" and "object_uri" not in params:
@@ -172,7 +187,10 @@ def refine_query(params):
         patterns.append([Triple(subject="?object", predicate="crm:P2_has_type", object=uri_o(params["type"]))])
         
     if "place" in params:
-        prod_place, subject_place = query_places(params["model"], prodPlace=params["place"], subjectPlace=params["place"])
+        if "get_objects" in params["model"]:
+            prod_place, subject_place = query_places(params["model"], prodPlace="?place", subjectPlace="?place")
+        else:
+            prod_place, subject_place = query_places(params["model"], prodPlace=params["place"], subjectPlace=params["place"])
             
         patterns.append(prod_place)
         patterns.append(subject_place)
@@ -240,7 +258,7 @@ def get_coords(s):
 def execute_query(params):
     sparql_query = construct_query(params)
     #uncomment below for troubleshooting
-    #print(sparql_query)
+    print(sparql_query)
     
     if "SELECT" in sparql_query or "ASK" in sparql_query:
         resp = session.get(

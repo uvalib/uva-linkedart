@@ -906,7 +906,7 @@ def query_wikidata(uri):
                 obj = json.loads(response.text)
             except:
                 print("Error parsing response. Trying again.")
-                #time.sleep(1)
+                time.sleep(0.5)
                 return query_wikidata(uri)
             else:
                 results = []
@@ -941,7 +941,7 @@ def query_wikidata(uri):
                                     
         else:
             print("Received non 200 response. Trying again.")
-            #time.sleep(1)
+            time.sleep(0.5)
             return query_wikidata(uri)
         
     metadata["matches"] = matches             

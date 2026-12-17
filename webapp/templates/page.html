@@ -23,52 +23,14 @@
 				<div class="col-md-12 content">
 					<h1>Linked Art SPARQL Demo</h1>
 					
-					<h2>Example Results</h2>
-					
 					<div id="map"></div>
-					
-					{% if data["results"]["bindings"]|length > 0 %}                    
-                        {% include 'pagination.html' %}                        
-                    {% endif %}
-					
-					<table class="table table-striped">
-						<thead>
-							<tr>
-								<th style="width:200px">Thumbnail</th>
-								<th style="width:40%">Title</th>
-								<th style="width:30%">Creator</th>
-								<th>Date</th>
-								
-							</tr>
-						</thead>
-						<tbody>
-						{% for row in data["results"]["bindings"] %}
-							<tr>
-								{% if "thumb" in row %}
-									<td style="width:200px"><a href="{{url_for('page_object')}}?uri={{row['object']['value']}}">
-										<img src="{{row['thumb']['value']}}" alt="Thumnail image depicting {{row['label']['value']}}" title="{{row['label']['value']}}"/>
-									</a></td>
-								{% else %}
-									<td></td>							
-								{% endif %}
-								<td><a href="{{url_for('page_object')}}?uri={{row['object']['value']}}">{{row["label"]["value"]}}</a></td>
-								{% if "creators" in row %}
-									<td>{{row["creators"]["value"]}}</td>
-								{% else %}
-									<td></td>							
-								{% endif %}
-								{% if "date" in row %}
-									<td>{{row["date"]["value"]}}</td>
-								{% else %}
-									<td></td>							
-								{% endif %}
-							</tr>
-						{% endfor %}
-						</tbody>					
-					</table>
+					<hr/>
+					<div id="objects-container"></div>
 					 
 					 <div class="invisible">
 					 	<span id="geo-path">{{url_for('generate_geojson')}}</span>
+					 	<span id="get-object-path">{{url_for('get_objects_ajax')}}</span>
+					 	<span id="get-entity-path">{{url_for('page_entity')}}</span>
 					 </div>
 					
 				</div>
@@ -83,6 +45,8 @@
 				     {% if "manifest" in data %}
 				     	<div class="uv" id="uv"></div>
 				     {% endif %}
+				     
+				     <hr/>
 				</div>     
 			
 				<div class="col-md-6 content">
@@ -93,7 +57,7 @@
 						<dt class="col-md-3">Creator</dt>
 						<dd class="col-md-9">
 							{% for uri, node in data["creators"].items() %}
-							<a href="{{uri}}" title="{{node['label']}}">{{node["label"]}}</a>
+							<a href="{{url_for('page_entity')}}?uri={{uri}}" title="{{node['label']}}">{{node["label"]}}</a>
 								{% if "technique" in node %}
 									(technique/role: <a href="{{node['technique']}}">{{node["techniqueLabel"]}}</a>)
 								{% endif %}
@@ -107,7 +71,7 @@
 						<dt class="col-md-3">Type</dt>
 						<dd class="col-md-9">
 							{% for uri, label in data["types"].items() %}
-							<a href="{{uri}}" title="{{label}}">{{label}}</a><br/>
+								<a href="{{url_for('page_entity')}}?uri={{uri}}" title="{{label}}">{{label}}</a><br/>
 							{% endfor %}
 						</dd>
 						{% endif %}
@@ -116,7 +80,7 @@
 						<dt class="col-md-3">Creation Place</dt>
 						<dd class="col-md-9">
 							{% for uri, node in data["places"].items() %}
-							<a href="{{uri}}" title="{{node['label']}}">{{node["label"]}}</a><br/>
+							<a href="{{url_for('page_entity')}}?uri={{uri}}" title="{{node['label']}}">{{node["label"]}}</a><br/>
 							{% endfor %}
 						</dd>
 						{% endif %}
@@ -130,7 +94,8 @@
 			    	
 			    	<div class="invisible">
 			    		<span id="iiif-manifest">{{data["manifest"]}}</span>
-			    		<span id="geo-path">{{url_for('generate_geojson')}}</span>
+			    		<span id="geo-path">{{url_for('generate_geojson')}}</span>	
+			    		<span id="get-entity-path">{{url_for('page_entity')}}</span>		    		
 			    	</div>
 			    </div>
 			    

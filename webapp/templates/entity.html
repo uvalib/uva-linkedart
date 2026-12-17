@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <title>SPARQL Demo: {{data['label']}}</title>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+        <script src="https://code.jquery.com/jquery-4.0.0.min.js"></script>      
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/universalviewer@4.0.0/dist/uv.css"/>
+    	<script type="application/javascript" src="https://cdn.jsdelivr.net/npm/universalviewer@4.0.0/dist/umd/UV.js"></script>
+        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+     	<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    	<script src="{{url_for('static', filename='app.js')}}"></script>  
+        <script src="{{url_for('static', filename='leaflet.ajax.min.js')}}"></script> 
+        <link rel="stylesheet" href="{{url_for('static', filename='app.css')}}"/>
+    </head>
+    <body>        
+    	{% include 'nav.html' %}
+        <div class="container">
+            <div class="row">
+                <div class="col-md-12 content">	    
+				     <h1>{{data["label"]}}</h1>
+				     <p>
+				     	<strong>Permalink: </strong><code><a href="{{data['uri']}}">{{data['uri']}}</a></code>
+				     </p>
+				     
+				     <dl class="row">
+				     	{% if "equivalent" in data %}
+				     	<dt class="col-md-2">Equivalent URIs</dt>
+						<dd class="col-md-10">
+							{% for uri in data["equivalent"] %}
+								<a href="{{uri}}" title="{{uri}}">{{uri}}</a><br/>
+							{% endfor %}
+						</dd>
+				     	{% endif %}
+				     </dl>
+				     
+					 <div id="map"></div>	
+					 <div><strong>GeoJSON: </strong><code><a href="{{url_for('generate_geojson')}}?uri={{data['uri']}}">{{url_for('generate_geojson')}}?uri={{data['uri']}}</a></code></div>  
+					 <hr/>
+					 <div id="objects-container"></div>
+                </div>
+            </div>
+    	</div>
+    	<div class="invisible">
+    		<span id="geo-path">{{url_for('generate_geojson')}}</span>
+    		<span id="get-object-path">{{url_for('get_objects_ajax')}}</span>
+    		<span id="get-entity-path">{{url_for('page_entity')}}</span>
+    	</div>
+        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-MrcW6ZMFYlzcLA8Nl+NtUVF0sA7MsXsP1UyJoMp4YLEuNSfAP+JcXn/tWtIaxVXM" crossorigin="anonymous"></script>
+    </body>
+</html>

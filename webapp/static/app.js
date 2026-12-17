@@ -1,11 +1,12 @@
 /************************************
- Written by Ethan Gruber, egruber@numismatics.org
+ Written by Ethan Gruber, ewg4x@virginia.edu
  Library: jQuery, Leaflet
- Date modified: May 2025
- Description: Display the Leaflet map on the browse page, based on the Solr query
+ Date modified: December 2026
+ Description: JQuery code for displaying Leaflet maps, UniversalViewer IIIF viewer, and ajax-based
+ 	lists of related objects based on underlying SPARQL queries for Linked Art prototype webapp
  ************************************/
 $(document).ready(function () {
-    uri = getURLParameter('uri')
+    uri = getURLParameter('uri')	
 	
     if ($('#map').length > 0) {
         initialize_map(uri);
@@ -19,6 +20,35 @@ $(document).ready(function () {
 	    
 	    uv = UV.init("uv", data);
 	}
+	
+	if ($('#objects-container').length > 0) {
+		page = getURLParameter('page')
+		
+		params = {"uri": "", "page": ""}
+		if (!(uri == 'null' || uri == null || uri == undefined)) {
+			params["uri"] = uri
+		}
+		if (!(page == 'null' || page == null || page == undefined)) {
+			params["page"] = page
+		}
+		
+		url = $('#get-object-path').text()
+		
+		$. get (url, {
+            page: params["page"], uri: params["uri"]
+        },
+        function (data) {
+            $('#objects-container').html(data);
+        });
+	}
+	
+	//make ajax results pageable
+	$('#objects-container').on('click', 'a.page-link', function (event) {
+	    var href = url + $(this).attr('href');
+		$("#objects-container" ).load(href)
+	    return false;
+	});
+	
 });
 
 function initialize_map(uri) {
@@ -57,10 +87,11 @@ function initialize_map(uri) {
         var fillColor;
         switch (feature.properties.type) {
             case 'productionPlace':
-            fillColor = '#6992fd';
-            break;
+			case 'place':
+	            fillColor = '#6992fd';
+	            break;
             case 'subjectPlace':
-            fillColor = '#a1d490';
+            	fillColor = '#a1d490';
         }
         
         return new L.CircleMarker(latlng, {
@@ -74,10 +105,17 @@ function initialize_map(uri) {
     }
     
     function onEachFeature (feature, layer) {
-        var type = feature.properties.type == 'productionPlace' ? 'Production Place': 'Subject Place';
+		var type = "Place";
+		if (feature.properties.type == 'productionPlace') {
+			type = "Production Place"
+		} else if (feature.properties.type == 'subjectPlace') {
+			type = "Subject Place"
+		}
         var label = feature.name;
         
-        str = '<strong> ' + type + ':</strong>' + '<a href="' + feature.properties.gazetteer_uri + '">' + label + '</a>';
+		uri = feature.properties.gazetteer_uri;
+		
+        str = '<strong> ' + type + ': </strong>' + '<a href="' + $('#get-entity-path').text() + "?uri=" + uri + '">' + label + '</a>';
         
         layer.bindPopup(str);
     }
