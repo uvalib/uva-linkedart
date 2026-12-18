@@ -25,6 +25,16 @@
 				     </p>
 				     
 				     <dl class="row">
+				     	
+				     	{% if "part_of" in data %}
+				     	<dt class="col-md-2">Part of</dt>
+						<dd class="col-md-10">
+							{% for uri in data["part_of"] %}
+								<a href="{{url_for('page_entity')}}?uri={{uri}}" title="{{uri}}">{{uri}}</a><br/>
+							{% endfor %}
+						</dd>
+				     	{% endif %}
+				     	
 				     	{% if "equivalent" in data %}
 				     	<dt class="col-md-2">Equivalent URIs</dt>
 						<dd class="col-md-10">

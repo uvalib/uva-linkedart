@@ -8,7 +8,7 @@ import math, requests, sys
 from flask import Flask, render_template, request, Response
 from geomet import wkt
 from rdflib import Graph, Namespace, URIRef
-from rdflib.namespace import RDF, XSD, RDFS, DC
+from rdflib.namespace import RDF, XSD, RDFS, DC, SKOS
 from werkzeug.middleware.proxy_fix import ProxyFix
 import werkzeug.exceptions 
 #import local SPARQL queries
@@ -49,7 +49,8 @@ def page_entity():
     
     metadata = {"uri": uri}
     equivalent = []
-    
+    parents = []
+
     if uri is None:
         return handle_bad_request(e="Entity URI not set")
     
@@ -64,10 +65,14 @@ def page_entity():
             metadata["label"] = str(o)
         if p == LA.equivalent:
             equivalent.append(str(o))
-        
+        if p == CRM.P9_falls_within:
+            parents.append(str(o))            
     
     if len(equivalent) > 0:
         metadata["equivalent"] = equivalent
+        
+    if len(parents) > 0:
+        metadata["part_of"] = parents
     
     return render_template('entity.html', data=metadata)
     
@@ -147,8 +152,16 @@ def generate_geojson():
         if ((entity, RDF.type, URIRef("http://www.cidoc-crm.org/cidoc-crm/E22_Human-Made_Object")) in g) == True:
             params["object_uri"] = uri  
         elif ((entity, RDF.type, CRM.E55_Type ) in g) == True:
-            #need to distinguish between AAT HMO types and subjects here
-            params["type"] = uri
+            type = g.value(entity, CRM.P2_has_type)
+            #subject heading
+            if str(type) == "http://vocab.getty.edu/aat/300265269":
+                if (g.value(entity, CRM.P168_place_is_defined_by)):
+                    #return GeoJSON directly without a broader query if child elements
+                    return entity_to_geojson(uri, g)
+                else:                    
+                    params["subject"] = uri
+            else:
+                params["type"] = uri
         elif ((entity, RDF.type, CRM.E21_Person ) in g) or ((entity, RDF.type, CRM.E74_Group ) in g) == True:
             params["creator"] = uri
         elif ((entity, RDF.type, CRM.E53_Place ) in g) == True:
@@ -161,7 +174,7 @@ def generate_geojson():
     #process results    
     geoJson = {"type" : "FeatureCollection"}
     
-    #construct GeoJSON for place SPARQL query that combines features for the place and any children it may have
+    #construct GeoJSON for place SPARQL query that combines features for the place and any children it may have    
     if "place" in params:
         features = construct_geojson_for_place(results)
     else:
@@ -169,7 +182,29 @@ def generate_geojson():
     
     geoJson["features"] = features
     
-    return geoJson    
+    return geoJson
+
+def entity_to_geojson(uri, g):
+    
+    entity = URIRef(uri)
+    coords = g.value(entity, CRM.P168_place_is_defined_by)
+    label = g.value(entity, RDFS.label)
+    
+    return {"type" : "FeatureCollection", "features": 
+        [
+            {
+                "type": "Feature",
+                "geometry": wkt.loads(str(coords)),
+                "name": label,
+                "properties": {
+                    "gazetteer_uri": uri,
+                    "radius": 5,
+                    "toponym": label,
+                    "type": "place"
+                }
+            }
+        ]
+    }
 
 #-------------------
 # AJAX components
@@ -193,9 +228,15 @@ def get_objects_ajax():
         entity = URIRef(uri)
         
         if ((entity, RDF.type, CRM.E55_Type ) in g) == True:
-            #need to distinguish between AAT HMO types and subjects here
-            params["type"] = uri
-            count_params["type"] = uri
+            type = g.value(entity, CRM.P2_has_type)
+            
+            #subject heading
+            if str(type) == "http://vocab.getty.edu/aat/300265269":
+                params["subject"] = uri
+                count_params["subject"] = uri
+            else:
+                params["type"] = uri
+                count_params["type"] = uri
         elif ((entity, RDF.type, CRM.E21_Person ) in g) or ((entity, RDF.type, CRM.E74_Group ) in g) == True:
             params["creator"] = uri
             count_params["creator"] = uri
@@ -204,14 +245,17 @@ def get_objects_ajax():
             count_params["place"] = uri     
 
     count_response = execute_query(params=count_params)
-    response = execute_query(params=params)
     
     if "results" not in count_response:
-        return handle_bad_request(e="No results for query")
+        return handle_bad_request(e="No results for query")    
     
     count = int(count_response["results"]["bindings"][0]["count"]["value"])
     last = math.ceil(count / LIMIT)
-        
+    
+    #if count == 0:
+    #    return "No objects associated with URI"
+    
+    response = execute_query(params=params)
     return render_template('get_objects.html', data=response, uri=uri, limit=LIMIT, count=count, page_num=page, last=last)
 
 #-------------------
@@ -271,42 +315,45 @@ def construct_geojson_for_place(results):
 
 #construct GeoJSON for all other SPARQL queries for non-place entities and objects
 def construct_geojson(results):
-    if "count" in results["results"]["bindings"][0]:
-        maxCount = int(results["results"]["bindings"][0]["count"]["value"])
-        grade = math.ceil(maxCount / 5)   
-    
     features = []
     
-    for row in results["results"]["bindings"]:
-        if "prodPlace" in row:            
-            feature = {"type": "Feature", "name": row["prodPlaceLabel"]["value"]}
-            geometry = wkt.loads(row["prodPlaceCoords"]["value"])
-            feature["geometry"] = geometry
-            feature["properties"] = {"toponym": row["prodPlaceLabel"]["value"], "gazetteer_uri": row["prodPlace"]["value"], "type": "productionPlace"}
-            if "count" in row:
-                count = int(row["count"]["value"])
-                radius = derive_radius(count, grade)
+    if len(results["results"]["bindings"]) > 0:        
+        if "count" in results["results"]["bindings"][0]:
+            maxCount = int(results["results"]["bindings"][0]["count"]["value"])
+            grade = math.ceil(maxCount / 5)   
+        
+        
+        
+        for row in results["results"]["bindings"]:
+            if "prodPlace" in row:            
+                feature = {"type": "Feature", "name": row["prodPlaceLabel"]["value"]}
+                geometry = wkt.loads(row["prodPlaceCoords"]["value"])
+                feature["geometry"] = geometry
+                feature["properties"] = {"toponym": row["prodPlaceLabel"]["value"], "gazetteer_uri": row["prodPlace"]["value"], "type": "productionPlace"}
+                if "count" in row:
+                    count = int(row["count"]["value"])
+                    radius = derive_radius(count, grade)
+                    
+                    feature["properties"]["radius"] = radius
+                else:
+                    feature["properties"]["radius"] = 5
+                     
                 
-                feature["properties"]["radius"] = radius
-            else:
-                feature["properties"]["radius"] = 5
-                 
-            
-            features.append(feature)
-        elif "subjectPlace" in row:
-            feature = {"type": "Feature", "name": row["subjectPlaceLabel"]["value"]}
-            geometry = wkt.loads(row["subjectPlaceCoords"]["value"])
-            feature["geometry"] = geometry
-            feature["properties"] = {"toponym": row["subjectPlaceLabel"]["value"], "gazetteer_uri": row["subjectPlace"]["value"], "type": "subjectPlace"}
-            if "count" in row:
-                count = int(row["count"]["value"])
-                radius = derive_radius(count, grade)
+                features.append(feature)
+            elif "subjectPlace" in row:
+                feature = {"type": "Feature", "name": row["subjectPlaceLabel"]["value"]}
+                geometry = wkt.loads(row["subjectPlaceCoords"]["value"])
+                feature["geometry"] = geometry
+                feature["properties"] = {"toponym": row["subjectPlaceLabel"]["value"], "gazetteer_uri": row["subjectPlace"]["value"], "type": "subjectPlace"}
+                if "count" in row:
+                    count = int(row["count"]["value"])
+                    radius = derive_radius(count, grade)
+                    
+                    feature["properties"]["radius"] = radius
+                else:
+                     feature["properties"]["radius"] = 5
                 
-                feature["properties"]["radius"] = radius
-            else:
-                 feature["properties"]["radius"] = 5
-            
-            features.append(feature)
+                features.append(feature)
     
     return features
 

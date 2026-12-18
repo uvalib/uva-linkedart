@@ -50,7 +50,7 @@ def construct_query(params):
         
     if model == "get_objects_count":
         select_query = SPARQLSelectQuery()
-        select_query.add_variables(variables=["(COUNT(?object) as ?count)"])
+        select_query.add_variables(variables=["(COUNT(DISTINCT ?object) as ?count)"])
         
     if model == "get_places":
         select_query = SPARQLSelectQuery(distinct=True)
@@ -76,12 +76,12 @@ def construct_query(params):
             place_pattern.add_triples(triples=[Triple(subject="?place", predicate="rdf:type", object="crm:E53_Place")])
             place_pattern.add_filter(filter=Filter(expression=f"?place = <{params['place']}>"))
             
-            eq_place_pattern = SPARQLGraphPattern(union=True)
-            eq_place_pattern.add_triples(triples=[Triple(subject="?eq", predicate="la:equivalent", object="?place")])
-            eq_place_pattern.add_filter(filter=Filter(expression=f"?eq = <{params['place']}>"))
+            child_place_pattern = SPARQLGraphPattern(union=True)
+            child_place_pattern.add_triples(triples=[Triple(subject="?place", predicate="crm:P9_falls_within+", object="?parent")])
+            child_place_pattern.add_filter(filter=Filter(expression=f"?parent = <{params['place']}>"))
             
             where_pattern.add_nested_graph_pattern(graph_pattern=place_pattern)
-            where_pattern.add_nested_graph_pattern(graph_pattern=eq_place_pattern)
+            where_pattern.add_nested_graph_pattern(graph_pattern=child_place_pattern)
         
         #general query of HMO + rdfs:label for objects
         where_pattern.add_triples(triples=[Triple(subject="?object", predicate="rdf:type", object="crm:E22_Human-Made_Object"),
@@ -101,7 +101,7 @@ def construct_query(params):
         where_pattern.add_nested_graph_pattern(graph_pattern=subject_place)
     
     ### REFINEMENT TRIPLES
-    if "creator" in params or "type" in params or "place" in params:
+    if "creator" in params or "type" in params or "place" in params or "subject" in params:
         refinement_patterns = refine_query(params)  
 
         for pattern in refinement_patterns:
@@ -194,6 +194,24 @@ def refine_query(params):
             
         patterns.append(prod_place)
         patterns.append(subject_place)
+        
+    if "subject" in params:
+        patterns.append([Triple(subject="?object", predicate="crm:P128_carries|crm:P65_shows_visual_item", object="?infoObject")])
+        
+        #union query more efficient than property paths at this level
+        direct_place = SPARQLGraphPattern()
+        direct_place_triples=[Triple(subject="?infoObject", predicate="crm:P129_is_about", object=uri_o(params["subject"]))]                   
+        direct_place.add_triples(triples=direct_place_triples)      
+        
+         #formulate subjectPlace combined UNION query
+        shared_place = SPARQLGraphPattern(union=True)
+        shared_place_triples = [Triple(subject="?infoObject", predicate="crm:P129_is_about", object="?subject"),
+            Triple(subject="?subject", predicate="crm:P94i_was_created_by/crm:P15_was_influenced_by", object=uri_o(params["subject"]))]  
+                 
+        shared_place.add_triples(triples=shared_place_triples)
+        
+        patterns.append(direct_place)
+        patterns.append(shared_place)
     
     return patterns  
 
@@ -204,12 +222,12 @@ def query_places(model, prodPlace, subjectPlace):
     prod_place_triples = [prod_creation_join,
              Triple(subject="?prod", predicate="crm:P7_took_place_at", object=uri_o(prodPlace))]
     if "get_places" in model:
-        prod_place_triples.append(Triple(subject=prodPlace, predicate="rdf:type", object="crm:E53_Place"))
+        #prod_place_triples.append(Triple(subject=prodPlace, predicate="rdf:type", object="crm:E53_Place"))
         prod_place_triples.append(Triple(subject=prodPlace, predicate="rdfs:label", object="?prodPlaceLabel"))
         prod_place_triples.append(Triple(subject=prodPlace, predicate="crm:P168_place_is_defined_by", object="?prodPlaceCoords"))
     
     prod_place.add_triples(triples=prod_place_triples)
-        
+    
     #subject places are stored in the information object
     subject_place = SPARQLGraphPattern(union=True)
     subject_place.add_triples(triples=[Triple(subject="?object", predicate="crm:P128_carries|crm:P65_shows_visual_item", object="?infoObject")])
@@ -218,8 +236,10 @@ def query_places(model, prodPlace, subjectPlace):
     direct_place = SPARQLGraphPattern()
     direct_place_triples=[Triple(subject="?infoObject", predicate="crm:P129_is_about", object=uri_o(subjectPlace))]
     if "get_places" in model:
-        direct_place_triples.append(Triple(subject=subjectPlace, predicate="rdf:type", object="crm:E53_Place"))
-        direct_place_triples.append(Triple(subject=subjectPlace, predicate="rdfs:label", object="?subjectPlaceLabel"))        
+        #direct_place_triples.append(Triple(subject=subjectPlace, predicate="rdf:type", object="crm:E53_Place"))
+        direct_place_triples.append(Triple(subject=subjectPlace, predicate="crm:P168_place_is_defined_by", object="?subjectPlaceCoords"))
+        direct_place_triples.append(Triple(subject=subjectPlace, predicate="rdfs:label", object="?subjectPlaceLabel")) 
+               
     direct_place.add_triples(triples=direct_place_triples)
     subject_place.add_nested_graph_pattern(graph_pattern=direct_place)
     
@@ -228,29 +248,14 @@ def query_places(model, prodPlace, subjectPlace):
     shared_place_triples = [Triple(subject="?infoObject", predicate="crm:P129_is_about", object="?subject"),
         Triple(subject="?subject", predicate="crm:P94i_was_created_by/crm:P15_was_influenced_by", object=uri_o(subjectPlace))]
     if "get_places" in model:
-        shared_place_triples.append(Triple(subject=subjectPlace, predicate="rdf:type", object="crm:E53_Place"))
-        shared_place_triples.append(Triple(subject=subjectPlace, predicate="rdfs:label", object="?subjectPlaceLabel"))
+        #shared_place_triples.append(Triple(subject=subjectPlace, predicate="rdf:type", object="crm:E53_Place"))
+        shared_place_triples.append(Triple(subject=subjectPlace, predicate="crm:P168_place_is_defined_by", object="?subjectPlaceCoords"))
+        shared_place_triples.append(Triple(subject=subjectPlace, predicate="rdfs:label", object="?subjectPlaceLabel"))   
+             
     shared_place.add_triples(triples=shared_place_triples)
     subject_place.add_nested_graph_pattern(graph_pattern=shared_place)
     
-    #add UNION query for place coordinates and coordinates of related places (works on LCNAF)
-    if "get_places" in model:
-        place_coords, related_place_coords = get_coords(subjectPlace)
-        subject_place.add_nested_graph_pattern(graph_pattern=place_coords)
-        subject_place.add_nested_graph_pattern(graph_pattern=related_place_coords)
-    
     return prod_place, subject_place
-
-#repeatable union query for getting coordinates from a place or its equivalent place URI
-def get_coords(s):
-    o = f"{s}Coords"
-    place_coords = SPARQLGraphPattern()
-    place_coords.add_triples(triples=[Triple(subject=s, predicate="crm:P168_place_is_defined_by", object=o)])
-    
-    related_place_coords = SPARQLGraphPattern(union=True)
-    related_place_coords.add_triples(triples=[Triple(subject=s, predicate="la:equivalent/crm:P168_place_is_defined_by", object=o)])
-    
-    return place_coords, related_place_coords    
 
 #------------------------
 # GET SPARQL QUERY AND EXECUTE REQUEST
@@ -335,13 +340,11 @@ ASK {
    UNION {
       {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
       ?infoObject crm:P129_is_about ?subjectPlace .
-      ?subjectPlace a crm:E53_Place .
-      ?subjectPlace crm:P168_place_is_defined_by|la:equivalent/crm:P168_place_is_defined_by ?coords}
+      ?subjectPlace crm:P168_place_is_defined_by ?coords}
      UNION {?object crm:P128_carries|crm:P65_shows_visual_item ?infoObject .
       ?infoObject crm:P129_is_about ?subject .
       ?subject crm:P94i_was_created_by/crm:P15_was_influenced_by ?subjectPlace .
-      ?subjectPlace a crm:E53_Place .
-      ?subjectPlace crm:P168_place_is_defined_by|la:equivalent/crm:P168_place_is_defined_by ?coords}   
+      ?subjectPlace crm:P168_place_is_defined_by ?coords}   
   }
 }
 """
@@ -356,14 +359,10 @@ PREFIX dc: <http://purl.org/dc/elements/1.1/>
  SELECT ?place ?placeLabel ?coords ?child ?childLabel ?childCoords WHERE {
    BIND (<URI> as ?place)
    ?place rdfs:label ?placeLabel  
-  OPTIONAL {
-    {?place crm:P168_place_is_defined_by ?coords}
-    UNION {?place la:equivalent/crm:P168_place_is_defined_by ?coords}
-  }
+  OPTIONAL { ?place crm:P168_place_is_defined_by ?coords }
   OPTIONAL {?place ^crm:P9_falls_within+ ?child .
     ?child rdfs:label ?childLabel .
-    {?child crm:P168_place_is_defined_by ?childCoords}
-    UNION {?child la:equivalent/crm:P168_place_is_defined_by ?childCoords}}
+    ?child crm:P168_place_is_defined_by ?childCoords }
 }
 """
 
@@ -387,7 +386,7 @@ def main():
     parser.add_argument("--model", default="get_objects", help="Set SPARQL query model based on pipeline")
     args = parser.parse_args()
     
-    params =  {"model": args.model, "offset": 0, "place": "https://sws.geonames.org/4752031/"}
+    params =  {"model": args.model, "offset": 0, "subject": "http://id.loc.gov/authorities/subjects/sh85017942"}
     
     response = execute_query(params)
     print(response)

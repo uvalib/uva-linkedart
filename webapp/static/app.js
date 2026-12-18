@@ -21,7 +21,7 @@ $(document).ready(function () {
 	    uv = UV.init("uv", data);
 	}
 	
-	if ($('#objects-container').length > 0) {
+	if ($('#objects-container').length > 0) {		
 		page = getURLParameter('page')
 		
 		params = {"uri": "", "page": ""}
@@ -56,12 +56,12 @@ function initialize_map(uri) {
     var osm = L.tileLayer(
     'http://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: 'OpenStreetMap',
-        maxZoom: 8
+        maxZoom: 12
     });
     
     var map = new L.Map('map', {
         center: new L.LatLng(0, 0),
-        zoom: 4,
+        zoom: 2,
         layers:[osm]
     });
     

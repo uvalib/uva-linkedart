@@ -927,7 +927,7 @@ def query_wikidata(uri):
                                     metadata["wd:sexorgender"] = v["value"]
                             elif k == "coords":
                                 if "wd:coords" not in metadata:
-                                    metadata["wd:coords"] = v["value"]
+                                    metadata["wd:coords"] = v["value"].upper()
                             elif k == "entity":
                                 exactMatch = v["value"]
                                 if exactMatch != uri:
